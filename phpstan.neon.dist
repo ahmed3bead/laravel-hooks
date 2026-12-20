@@ -1,0 +1,7 @@
+parameters:
+    level: 5
+    paths:
+        - src
+    ignoreErrors:
+        # The traits are meant to be used by application classes, not by the package itself.
+        - identifier: trait.unused

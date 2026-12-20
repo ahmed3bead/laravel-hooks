@@ -186,7 +186,9 @@ trait HookableTrait
             return;
         }
 
-        if (method_exists($this, 'registerHooks')) {
+        // Once per class for the registry's lifetime, not once per instance:
+        // see HookRegistry::markTargetInitialized().
+        if ($this->hookManager->getRegistry()->markTargetInitialized(static::class)) {
             $this->registerHooks();
         }
 
@@ -194,7 +196,12 @@ trait HookableTrait
     }
 
     /**
-     * Override this method in your class to register hooks automatically on instantiation.
+     * Override this method in your class to register its hooks.
+     *
+     * It runs once per class (the first time an instance uses hooks), not once
+     * per instance, so registrations do not pile up in long-running workers.
+     * Closures registered here are kept for the life of the process: read the
+     * current instance from $context->target, never capture $this.
      *
      * Example:
      *   protected function registerHooks(): void
@@ -382,7 +389,7 @@ trait HookableTrait
             $this->executeAfterHooks($method, $data, $parameters, $result);
 
             return $result;
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             $this->executeErrorHooks($method, $data, $parameters, $e);
             throw $e;
         } finally {
@@ -483,7 +490,7 @@ trait HookableTrait
         string $method,
         mixed $data = null,
         array $parameters = [],
-        ?\Exception $error = null
+        ?\Throwable $error = null
     ): void {
         if (! $this->shouldExecuteHooks()) {
             return;
@@ -505,7 +512,7 @@ trait HookableTrait
 
         try {
             $this->getHookManager()->executeHooks($context);
-        } catch (\Exception $hookError) {
+        } catch (\Throwable $hookError) {
             // Log at critical level — a failure in the error-handling layer
             // should never go unnoticed.
             Log::critical('Error hook execution failed', [
@@ -599,7 +606,7 @@ trait HookableTrait
     ): void {
         try {
             $this->executeHooksIfSupported($method, $phase, $data, $parameters, $result);
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             Log::warning('Hook execution failed but continuing', [
                 'target' => static::class,
                 'method' => $method,
@@ -625,7 +632,7 @@ trait HookableTrait
 
         match ($phase) {
             'before' => $this->executeBeforeHooks($method, $data, $parameters),
-            'error' => $this->executeErrorHooks($method, $data, $parameters, $result instanceof \Exception ? $result : null),
+            'error' => $this->executeErrorHooks($method, $data, $parameters, $result instanceof \Throwable ? $result : null),
             default => $this->executeAfterHooks($method, $data, $parameters, $result),
         };
     }

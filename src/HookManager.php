@@ -27,6 +27,31 @@ class HookManager
     }
 
     /**
+     * The manager is application state, not data: never put it in a payload.
+     *
+     * A class using HookableTrait keeps a reference to the manager, so a queued
+     * hook whose context target is that class would otherwise serialize the
+     * whole registry, including any closure (middleware, conditions), and fail
+     * with "Serialization of 'Closure' is not allowed".
+     */
+    public function __serialize(): array
+    {
+        return [];
+    }
+
+    /**
+     * Reconnect to the application's manager when a payload is unserialized.
+     */
+    public function __unserialize(array $data): void
+    {
+        $current = app(self::class);
+
+        $this->registry = $current->registry;
+        $this->middleware = $current->middleware;
+        $this->debugMode = $current->debugMode;
+    }
+
+    /**
      * Register a synchronous hook
      */
     public function addSyncHook(
@@ -204,7 +229,7 @@ class HookManager
                 $context->phase,
                 $context
             );
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             Log::error('Hook execution failed in manager', [
                 'target' => $targetClass,
                 'method' => $context->method,

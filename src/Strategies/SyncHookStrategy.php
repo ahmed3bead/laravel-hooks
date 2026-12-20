@@ -5,6 +5,7 @@ namespace Ahmed3bead\LaravelHooks\Strategies;
 use Ahmed3bead\LaravelHooks\Contracts\HookExecutionStrategy;
 use Ahmed3bead\LaravelHooks\Contracts\HookJobInterface;
 use Ahmed3bead\LaravelHooks\HookContext;
+use Ahmed3bead\LaravelHooks\HookInvoker;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -42,13 +43,15 @@ class SyncHookStrategy implements HookExecutionStrategy
         while ($attempts < $maxAttempts) {
             try {
                 if ($hook->shouldExecute($context)) {
-                    $hook->execute($context);
+                    HookInvoker::run($hook, $context);
 
                     return;
                 }
 
                 return; // Hook chose not to execute
             } catch (\Exception $e) {
+                // Only exceptions are retried: an \Error (TypeError, ...) is a bug
+                // that a retry cannot fix, so it goes straight to the registry.
                 $attempts++;
 
                 if ($attempts >= $maxAttempts) {

@@ -99,7 +99,7 @@ test('QueuedHookJob constructor sets tries, timeout, backoff from hook', functio
 });
 
 test('QueuedHookJob handle executes hook when shouldExecute is true', function () {
-    Log::shouldReceive('info')->atLeast()->times(2);
+    Log::shouldReceive('info')->never();
 
     $hook = new JobsTestHook;
     $ctx = makeJobsCtx('create', 'after');
@@ -111,8 +111,18 @@ test('QueuedHookJob handle executes hook when shouldExecute is true', function (
         ->and(JobsTestHook::$calls[0]['method'])->toBe('create');
 });
 
+test('QueuedHookJob logs its progress at debug level when laravel-hooks.debug is on', function () {
+    config()->set('laravel-hooks.debug', true);
+    Log::shouldReceive('info')->never();
+    Log::shouldReceive('debug')->twice();
+
+    (new QueuedHookJob(new JobsTestHook, makeJobsCtx('create', 'after')))->handle();
+
+    expect(JobsTestHook::$calls)->toHaveCount(1);
+});
+
 test('QueuedHookJob handle skips hook when shouldExecute is false', function () {
-    Log::shouldReceive('info')->atLeast()->once();
+    Log::shouldReceive('info')->never();
 
     JobsTestHook::$shouldRun = false;
     $hook = new JobsTestHook;
@@ -125,7 +135,7 @@ test('QueuedHookJob handle skips hook when shouldExecute is false', function () 
 });
 
 test('QueuedHookJob handle rethrows exception on failure', function () {
-    Log::shouldReceive('info')->atLeast()->once();
+    Log::shouldReceive('info')->never();
     Log::shouldReceive('error')->once();
 
     JobsTestHook::$shouldFail = true;
@@ -170,7 +180,7 @@ test('QueuedHookJob tags returns correct tags', function () {
 // =====================================================
 
 test('HookChainJob handle executes all hooks in sequence', function () {
-    Log::shouldReceive('info')->atLeast()->times(2);
+    Log::shouldReceive('info')->never();
 
     $hook1 = new JobsTestHook;
     $hook2 = new JobsTestHook;
@@ -183,7 +193,7 @@ test('HookChainJob handle executes all hooks in sequence', function () {
 });
 
 test('HookChainJob handle stops on failure when stopOnFailure is true', function () {
-    Log::shouldReceive('info')->atLeast()->once();
+    Log::shouldReceive('info')->never();
     Log::shouldReceive('error')->once();
 
     JobsTestHook::$shouldFail = true;
@@ -196,7 +206,7 @@ test('HookChainJob handle stops on failure when stopOnFailure is true', function
 });
 
 test('HookChainJob handle continues on failure when stopOnFailure is false', function () {
-    Log::shouldReceive('info')->atLeast()->times(2);
+    Log::shouldReceive('info')->never();
     Log::shouldReceive('error')->once();
 
     // First hook fails, second succeeds
@@ -263,7 +273,7 @@ test('HookChainJob handle continues on failure when stopOnFailure is false', fun
 });
 
 test('HookChainJob handle skips hooks where shouldExecute is false', function () {
-    Log::shouldReceive('info')->atLeast()->times(2);
+    Log::shouldReceive('info')->never();
 
     JobsTestHook::$shouldRun = false;
     $hook = new JobsTestHook;
@@ -350,7 +360,7 @@ test('BatchSchedulerJob has correct defaults', function () {
 // =====================================================
 
 test('BatchProcessorJob handle processes batch items successfully', function () {
-    Log::shouldReceive('info')->atLeast()->times(2);
+    Log::shouldReceive('info')->never();
 
     $hook = new JobsTestHook;
     $ctx = makeJobsCtx('create', 'after');
@@ -366,7 +376,7 @@ test('BatchProcessorJob handle processes batch items successfully', function () 
 });
 
 test('BatchProcessorJob handle continues on individual item failure', function () {
-    Log::shouldReceive('info')->atLeast()->times(2);
+    Log::shouldReceive('info')->never();
     Log::shouldReceive('error')->once();
 
     $failingHook = new class implements HookJobInterface
@@ -436,7 +446,7 @@ test('BatchProcessorJob handle continues on individual item failure', function (
 });
 
 test('BatchProcessorJob handle skips items where shouldExecute is false', function () {
-    Log::shouldReceive('info')->atLeast()->times(2);
+    Log::shouldReceive('info')->never();
     Log::shouldReceive('debug')->once();
 
     JobsTestHook::$shouldRun = false;
@@ -451,7 +461,7 @@ test('BatchProcessorJob handle skips items where shouldExecute is false', functi
 });
 
 test('BatchProcessorJob resolveHook resolves cache-backed format', function () {
-    Log::shouldReceive('info')->atLeast()->times(2);
+    Log::shouldReceive('info')->never();
 
     $ctx = makeJobsCtx();
     $batch = [
@@ -465,7 +475,7 @@ test('BatchProcessorJob resolveHook resolves cache-backed format', function () {
 });
 
 test('BatchProcessorJob resolveHook throws for non-existent class', function () {
-    Log::shouldReceive('info')->atLeast()->once();
+    Log::shouldReceive('info')->never();
     Log::shouldReceive('error')->once();
 
     $ctx = makeJobsCtx();
@@ -479,7 +489,7 @@ test('BatchProcessorJob resolveHook throws for non-existent class', function () 
 });
 
 test('BatchProcessorJob resolveHook throws for non-HookJobInterface class', function () {
-    Log::shouldReceive('info')->atLeast()->once();
+    Log::shouldReceive('info')->never();
     Log::shouldReceive('error')->once();
 
     $ctx = makeJobsCtx();
@@ -492,7 +502,7 @@ test('BatchProcessorJob resolveHook throws for non-HookJobInterface class', func
 });
 
 test('BatchProcessorJob resolveHook throws for non-string hook_class', function () {
-    Log::shouldReceive('info')->atLeast()->once();
+    Log::shouldReceive('info')->never();
     Log::shouldReceive('error')->once();
 
     $ctx = makeJobsCtx();
@@ -505,7 +515,7 @@ test('BatchProcessorJob resolveHook throws for non-string hook_class', function 
 });
 
 test('BatchProcessorJob resolveHook uses legacy format with hook object', function () {
-    Log::shouldReceive('info')->atLeast()->times(2);
+    Log::shouldReceive('info')->never();
 
     $hook = new JobsTestHook;
     $ctx = makeJobsCtx();

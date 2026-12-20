@@ -3,6 +3,7 @@
 namespace Ahmed3bead\LaravelHooks\Jobs;
 
 use Ahmed3bead\LaravelHooks\Contracts\HookJobInterface;
+use Ahmed3bead\LaravelHooks\HookInvoker;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -33,7 +34,7 @@ class BatchProcessorJob implements ShouldQueue
      */
     public function handle(): void
     {
-        Log::info('Processing hook batch', [
+        self::debugLog('Processing hook batch', [
             'batch_size' => count($this->batch),
             'timestamp' => now(),
         ]);
@@ -47,7 +48,7 @@ class BatchProcessorJob implements ShouldQueue
                 $context = $item['context'];
 
                 if ($hook->shouldExecute($context)) {
-                    $hook->execute($context);
+                    HookInvoker::run($hook, $context);
                     $successful++;
                 } else {
                     Log::debug('Batched hook skipped due to conditions', [
@@ -55,7 +56,7 @@ class BatchProcessorJob implements ShouldQueue
                         'context' => $context->toLogArray(),
                     ]);
                 }
-            } catch (\Exception $e) {
+            } catch (\Throwable $e) {
                 $failed++;
                 Log::error('Batched hook execution failed', [
                     'hook' => $item['hook_class'] ?? get_class($item['hook'] ?? new \stdClass),
@@ -65,7 +66,7 @@ class BatchProcessorJob implements ShouldQueue
             }
         }
 
-        Log::info('Hook batch processing completed', [
+        self::debugLog('Hook batch processing completed', [
             'total' => count($this->batch),
             'successful' => $successful,
             'failed' => $failed,
@@ -119,5 +120,16 @@ class BatchProcessorJob implements ShouldQueue
             'batch-processor',
             'size:'.count($this->batch),
         ];
+    }
+
+    /**
+     * Progress logs are written only when laravel-hooks.debug is on:
+     * one line per hook run is too much for a production log.
+     */
+    private static function debugLog(string $message, array $context = []): void
+    {
+        if (config('laravel-hooks.debug', false)) {
+            Log::debug($message, $context);
+        }
     }
 }

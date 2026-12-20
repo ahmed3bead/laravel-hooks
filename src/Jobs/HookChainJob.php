@@ -3,6 +3,7 @@
 namespace Ahmed3bead\LaravelHooks\Jobs;
 
 use Ahmed3bead\LaravelHooks\HookContext;
+use Ahmed3bead\LaravelHooks\HookInvoker;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -36,7 +37,7 @@ class HookChainJob implements ShouldQueue
      */
     public function handle(): void
     {
-        Log::info('Executing hook chain', [
+        self::debugLog('Executing hook chain', [
             'hooks_count' => count($this->hooks),
             'context' => $this->context->toLogArray(),
         ]);
@@ -47,10 +48,10 @@ class HookChainJob implements ShouldQueue
         foreach ($this->hooks as $hook) {
             try {
                 if ($hook->shouldExecute($this->context)) {
-                    $hook->execute($this->context);
+                    HookInvoker::run($hook, $this->context);
                     $executed++;
                 }
-            } catch (\Exception $e) {
+            } catch (\Throwable $e) {
                 $failed++;
                 Log::error('Hook in chain failed', [
                     'hook' => get_class($hook),
@@ -64,7 +65,7 @@ class HookChainJob implements ShouldQueue
             }
         }
 
-        Log::info('Hook chain completed', [
+        self::debugLog('Hook chain completed', [
             'total' => count($this->hooks),
             'executed' => $executed,
             'failed' => $failed,
@@ -94,5 +95,16 @@ class HookChainJob implements ShouldQueue
             'phase:'.$this->context->phase,
             'count:'.count($this->hooks),
         ];
+    }
+
+    /**
+     * Progress logs are written only when laravel-hooks.debug is on:
+     * one line per hook run is too much for a production log.
+     */
+    private static function debugLog(string $message, array $context = []): void
+    {
+        if (config('laravel-hooks.debug', false)) {
+            Log::debug($message, $context);
+        }
     }
 }

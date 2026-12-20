@@ -260,13 +260,14 @@ class MakeHookCommand extends Command
         $this->line('<comment>Usage Example:</comment>');
         $this->line('');
 
-        $methodStr = in_array('*', $methods) ? 'create' : (is_array($methods) ? $methods[0] : $methods);
+        $methodStr = in_array('*', $methods) ? 'create' : ($methods[0] ?? 'create');
 
         $methodName = match ($dispatchMode) {
             'sync' => 'addSyncHookRegistration',
             'queue' => 'addQueuedHookRegistration',
             'delay' => 'addDelayedHookRegistration',
             'batch' => 'addBatchedHookRegistration',
+            default => 'addHookRegistration',
         };
 
         $example = "// In your class's registerHooks() method:\n";

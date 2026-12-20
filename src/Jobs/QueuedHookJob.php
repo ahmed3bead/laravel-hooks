@@ -4,6 +4,7 @@ namespace Ahmed3bead\LaravelHooks\Jobs;
 
 use Ahmed3bead\LaravelHooks\Contracts\HookJobInterface;
 use Ahmed3bead\LaravelHooks\HookContext;
+use Ahmed3bead\LaravelHooks\HookInvoker;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -43,27 +44,27 @@ class QueuedHookJob implements ShouldQueue
     public function handle(): void
     {
         try {
-            Log::info('Executing queued hook', [
+            self::debugLog('Executing queued hook', [
                 'hook' => get_class($this->hook),
                 'context' => $this->context->toLogArray(),
                 'attempt' => $this->attempts() + 1,
             ]);
 
             if ($this->hook->shouldExecute($this->context)) {
-                $this->hook->execute($this->context);
+                HookInvoker::run($this->hook, $this->context);
 
-                Log::info('Queued hook executed successfully', [
+                self::debugLog('Queued hook executed successfully', [
                     'hook' => get_class($this->hook),
                     'context_method' => $this->context->method,
                     'context_phase' => $this->context->phase,
                 ]);
             } else {
-                Log::info('Queued hook skipped due to conditions', [
+                self::debugLog('Queued hook skipped due to conditions', [
                     'hook' => get_class($this->hook),
                     'context' => $this->context->toLogArray(),
                 ]);
             }
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             Log::error('Queued hook execution failed', [
                 'hook' => get_class($this->hook),
                 'context' => $this->context->toLogArray(),
@@ -103,5 +104,16 @@ class QueuedHookJob implements ShouldQueue
             'phase:'.$this->context->phase,
             'target:'.get_class($this->context->target),
         ];
+    }
+
+    /**
+     * Progress logs are written only when laravel-hooks.debug is on:
+     * one line per hook run is too much for a production log.
+     */
+    private static function debugLog(string $message, array $context = []): void
+    {
+        if (config('laravel-hooks.debug', false)) {
+            Log::debug($message, $context);
+        }
     }
 }

@@ -38,7 +38,7 @@ class ConditionalHookStrategy implements HookExecutionStrategy
         foreach ($this->conditions as $condition) {
             try {
                 $result = $condition($context);
-            } catch (\Exception $e) {
+            } catch (\Throwable $e) {
                 Log::error('Conditional hook strategy condition threw an exception', [
                     'hook' => get_class($hook),
                     'strategy' => $this->strategy->getName(),

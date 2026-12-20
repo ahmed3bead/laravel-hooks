@@ -36,6 +36,7 @@ laravel-hooks/
 │   │   └── ConditionalHookStrategy.php
 │   ├── BaseHookJob.php             # Abstract base; implements Template Method
 │   ├── HookContext.php             # Value object passed to every hook
+│   ├── HookInvoker.php             # Runs execute() if present, else handle()
 │   ├── HookManager.php             # Public facade; use this to register/execute hooks
 │   ├── HookRegistry.php            # Internal hook storage + strategy dispatch
 │   ├── HookableTrait.php        # Adds hook support to any service class
@@ -49,7 +50,8 @@ laravel-hooks/
 │   │   ├── HookManagerTest.php
 │   │   ├── BaseHookJobTest.php
 │   │   ├── StrategiesTest.php
-│   │   └── HookableTraitTest.php
+│   │   ├── HookableTraitTest.php
+│   │   └── LongRunningSafetyTest.php   # Octane/queue regressions
 │   └── Feature/
 │       ├── ServiceProviderTest.php
 │       └── ArtisanCommandsTest.php
@@ -71,7 +73,7 @@ vendor/bin/pest tests/Unit
 vendor/bin/pest tests/Feature
 
 # Static analysis
-vendor/bin/phpstan analyse src --level=8
+composer analyse   # phpstan.neon.dist (level 5, src)
 
 # Code formatting
 vendor/bin/pint
@@ -83,7 +85,7 @@ composer validate
 ## Key Design Decisions
 
 ### HookContext is a value object
-All hook phases receive a `HookContext`. It has null-safe `request()` calls throughout to support CLI and queue contexts.
+All hook phases receive a `HookContext`. `getRequestData()` reads `request()`, which Laravel also provides in CLI and queue contexts.
 
 ### BaseHookJob.conditions structure
 `$this->conditions` stores `['callable' => fn, 'description' => '...']` arrays. `shouldExecute()` calls `$condition['callable']($context)` — NOT `$condition($context)` directly.
@@ -91,8 +93,15 @@ All hook phases receive a `HookContext`. It has null-safe `request()` calls thro
 ### Strategy registration
 `HookRegistry` initializes `sync`, `queue`, `delay`, `batch` strategies. `ConditionalHookStrategy` is a wrapper, not a first-class registered name — it must be registered manually with a custom name.
 
-### BatchedHookStrategy uses static state
-`self::$batches` is a static array, meaning batches only survive within a single PHP process. `BatchSchedulerJob::handle()` is a placeholder — actual distributed batching would require a cache/Redis backing store.
+### BatchedHookStrategy is cache-backed
+Batches live in the Laravel cache (`laravel-hooks:batch:<sha256>`), so they survive across processes. `Cache::add()` guards the scheduler job against duplicates.
+
+### Long-running workers (Octane, Horizon)
+`HookRegistry` and `HookManager` are singletons that live for the whole process. Never keep request state in them or in statics.
+- `registerHooks()` runs once per class: `HookRegistry::markTargetInitialized()`; `clearAll()` resets it.
+- `HookManager::__serialize()` returns nothing and `__unserialize()` reconnects to `app(HookManager::class)`, so a queued context whose target uses the trait never carries the registry or closures.
+- Registration/dispatch/job-progress logs go through a `debugLog()` helper gated by `laravel-hooks.debug`.
+- Catch `\Throwable`, not `\Exception`, wherever a hook failure must not escape.
 
 ### WrappedResponseInterface
 `HookContext::getModelFromResult()`, `getDataFromResult()`, `getStatusCode()`, `getMessage()` all detect `WrappedResponseInterface`. If the consuming app's service returns a custom response object, it should implement this interface.
@@ -108,7 +117,6 @@ All hook phases receive a `HookContext`. It has null-safe `request()` calls thro
 
 ## Known Limitations / TODOs
 
-- `BatchSchedulerJob::handle()` is a stub — distributed batch processing requires Redis/cache backing
 - No Facade alias registered (users call `app(HookManager::class)` or inject it)
 - No event dispatching around hook execution (could be added as a feature)
 
@@ -116,5 +124,5 @@ All hook phases receive a `HookContext`. It has null-safe `request()` calls thro
 
 1. Create `src/Strategies/MyStrategy.php` implementing `HookExecutionStrategy`
 2. Register it in `HookRegistry::initializeStrategies()` OR let users register via `$hookManager->registerStrategy('name', $strategy)`
-3. Add `'name'` to the `$validStrategies` array in `HookManager::validateStrategy()`
+3. Nothing else: `HookManager::validateStrategy()` accepts every strategy the registry holds
 4. Write tests in `tests/Unit/StrategiesTest.php`

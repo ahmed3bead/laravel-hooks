@@ -26,6 +26,13 @@ class HookRegistry
 
     private bool $enabled = true;
 
+    /**
+     * Target classes whose registerHooks() has already run against this registry.
+     *
+     * @var array<class-string, true>
+     */
+    private array $initializedTargets = [];
+
     public function __construct()
     {
         $this->initializeStrategies();
@@ -71,7 +78,7 @@ class HookRegistry
 
         $this->hooks[$key][] = $hookConfig;
 
-        Log::debug('Hook registered', [
+        $this->debugLog('Hook registered', [
             'target' => $targetClass,
             'method' => $method,
             'phase' => $phase,
@@ -164,7 +171,7 @@ class HookRegistry
      * @param  string  $phase  The hook phase ('before', 'after', or 'error')
      * @param  HookContext  $context  The execution context passed to each hook
      *
-     * @throws \Exception When a hook fails and its config has `stop_on_failure` enabled
+     * @throws \Throwable When a hook fails and its config has `stop_on_failure` enabled
      */
     public function executeHooks(string $targetClass, string $method, string $phase, HookContext $context): void
     {
@@ -174,7 +181,7 @@ class HookRegistry
             return;
         }
 
-        Log::debug('Executing hooks', [
+        $this->debugLog('Executing hooks', [
             'target' => $targetClass,
             'method' => $method,
             'phase' => $phase,
@@ -184,7 +191,7 @@ class HookRegistry
         foreach ($hooks as $hookConfig) {
             try {
                 $this->executeHook($hookConfig, $context);
-            } catch (\Exception $e) {
+            } catch (\Throwable $e) {
                 Log::error('Hook execution error', [
                     'hook' => $hookConfig['class'],
                     'strategy' => $hookConfig['strategy'],
@@ -217,6 +224,16 @@ class HookRegistry
 
         // Execute hook with strategy
         $strategy->execute($hook, $context);
+    }
+
+    /**
+     * Registration and dispatch run on every call; log them only in debug mode.
+     */
+    private function debugLog(string $message, array $context): void
+    {
+        if (config('laravel-hooks.debug', false)) {
+            Log::debug($message, $context);
+        }
     }
 
     /**
@@ -345,8 +362,30 @@ class HookRegistry
     {
         $this->hooks = [];
         $this->globalHooks = [];
+        $this->initializedTargets = [];
 
         return $this;
+    }
+
+    /**
+     * Record that a target class has registered its hooks.
+     *
+     * Returns true the first time it is called for a class and false after
+     * that, so registerHooks() runs once per class for the lifetime of the
+     * registry instead of once per instance. In a long-running worker
+     * (Octane, Horizon) a new service instance is built for every request or
+     * job; registering again each time would make every hook fire once more
+     * per request and grow the registry without bound. clearAll() resets it.
+     */
+    public function markTargetInitialized(string $targetClass): bool
+    {
+        if (isset($this->initializedTargets[$targetClass])) {
+            return false;
+        }
+
+        $this->initializedTargets[$targetClass] = true;
+
+        return true;
     }
 
     /**
@@ -425,7 +464,7 @@ class HookRegistry
         $debug = [];
 
         foreach ($this->hooks as $key => $hooks) {
-            if (str_starts_with($key, $targetClass)) {
+            if (str_starts_with($key, $targetClass.'::')) {
                 $debug[$key] = $hooks;
             }
         }

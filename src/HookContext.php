@@ -258,7 +258,7 @@ class HookContext
      */
     public function getRequestData(): array
     {
-        return request()?->all() ?? [];
+        return request()->all();
     }
 
     /**
@@ -290,7 +290,11 @@ class HookContext
      */
     public function getUserId(): mixed
     {
-        return $this->user?->id ?? $this->user?->getKey();
+        if ($this->user === null) {
+            return null;
+        }
+
+        return $this->user->id ?? (method_exists($this->user, 'getKey') ? $this->user->getKey() : null);
     }
 
     /**

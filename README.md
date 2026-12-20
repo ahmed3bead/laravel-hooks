@@ -15,6 +15,8 @@ No event system boilerplate. No observers. Just attach a hook to a method and it
 - PHP 8.2+
 - Laravel 10, 11, 12, or 13
 
+CI tests Laravel 12 and 13 on PHP 8.3–8.5. Laravel 10 and 11 are still allowed by `composer.json` but are no longer tested: they are end-of-life and Composer blocks every release of them for security advisories.
+
 ---
 
 ## Installation
@@ -80,7 +82,7 @@ class OrderCreatedHook extends BaseHookJob
 
 ### 3. Register the hook
 
-**From inside the class** — `registerHooks()` is called automatically when the class first uses hooks:
+**From inside the class** — `registerHooks()` is called automatically the first time the class uses hooks, once per class (not once per instance):
 
 ```php
 class OrderService
@@ -422,6 +424,17 @@ php artisan hooks:manage export --export=hooks.json
 
 ---
 
+## Long-Running Workers (Octane, Horizon)
+
+`HookRegistry` and `HookManager` are container singletons: in Octane or a queue worker they live for the whole process, not for one request. The package is built for that:
+
+- `registerHooks()` runs once per class for the life of the registry. Building a new service instance on every request does not register its hooks again, so hooks do not fire twice and the registry does not grow. `clearAll()` resets this.
+- A closure registered in `registerHooks()` is kept for the whole process. Read the current instance from `$context->target`; never capture `$this` (it would be the first instance, with the first request's state).
+- Register hooks at boot (`registerHooks()` or a service provider). Calling `afterHook()`, `hookWithLogic()` or `HookManager::addHook()` inside a request adds a registration on every request.
+- `HookManager` is never serialized: a queued hook whose `$context->target` uses `HookableTrait` carries no registry, middleware or closures in its payload, and the worker reconnects it to its own manager.
+
+---
+
 ## Configuration
 
 `config/laravel-hooks.php`:
@@ -429,7 +442,7 @@ php artisan hooks:manage export --export=hooks.json
 | Key | Default | Description |
 |-----|---------|-------------|
 | `enabled` | `true` | Enable/disable all hooks globally |
-| `debug` | `false` | Log every hook registration and execution |
+| `debug` | `false` | Log every hook registration and execution, and queued/batched/chained job progress, at `debug` level. Off: only failures are logged |
 | `queue_connection` | `null` | Queue connection for async hooks (`null` = default) |
 | `default_queue` | `'default'` | Queue name for queued/delayed hooks |
 | `batch_queue` | `'batch'` | Queue name for batched hooks |
@@ -452,8 +465,9 @@ LARAVEL_HOOKS_INCLUDE_REQUEST_METADATA=false
 ## Testing
 
 ```bash
-vendor/bin/pest
-vendor/bin/pest --coverage
+composer test       # Pest
+composer analyse    # PHPStan (phpstan.neon.dist)
+composer format     # Pint
 ```
 
 Use `Queue::fake()` to assert queued hooks were dispatched without processing them:
@@ -472,6 +486,13 @@ Queue::assertPushed(QueuedHookJob::class);
 ---
 
 ## Upgrading from an Earlier Version
+
+### To 1.7
+
+- `registerHooks()` now runs once per class instead of once per instance. If you relied on it running for every instance, register per-instance hooks explicitly (and see [Long-Running Workers](#long-running-workers-octane-horizon)).
+- `\Error`s (`TypeError`, `ArgumentCountError`, ...) are now handled like exceptions: a failing hook no longer breaks the caller unless it has `stop_on_failure`, and error hooks fire when the wrapped method throws an `\Error`. `executeErrorHooks()` takes `?\Throwable` (was `?\Exception`): update an override's signature.
+- Hook registration, hook dispatch and queued/batched/chained job progress are logged only when `debug` is on, at `debug` level (they were always logged, partly at `info`). Failures are still logged as errors.
+- A class implementing `HookJobInterface` directly (without `BaseHookJob`) no longer needs an `execute()` method; `handle()` is enough.
 
 ### Renamed identifiers
 
